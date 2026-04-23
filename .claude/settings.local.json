@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "WebFetch(domain:docs.moodle.org)",
+      "WebFetch(domain:moodleschema.zoola.io)",
+      "WebFetch(domain:www.examulator.com)",
+      "Bash(find ~/.claude -name *discord* -o -name *plugin*)",
+      "Skill(discord:configure)",
+      "Read(//Users/kks0404/.claude/channels/discord/**)",
+      "Bash(chmod:*)"
+    ]
+  }
+}
