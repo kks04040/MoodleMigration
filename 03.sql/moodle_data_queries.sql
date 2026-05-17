@@ -1854,3 +1854,213 @@ WHERE u.deleted = 0
   AND ue.status = 0  -- 활성 등록만
   AND c.id > 1
 ORDER BY c.id, u.lastname, u.firstname;
+
+
+-- ============================================================
+-- 8. 교수 배정 정보
+-- ============================================================
+
+-- 8-1. 전체 과목별 교수 배정 목록 (팀티칭 포함)
+-- editingteacher(주담당), teacher(보조/팀티칭) 구분
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    c.fullname                                  AS 코스명,
+    cc.name                                     AS 카테고리명,
+    u.id                                        AS user_id,
+    u.username                                  AS 사용자ID,
+    u.lastname                                  AS 성,
+    u.firstname                                 AS 이름,
+    u.email                                     AS 이메일,
+    r.shortname                                 AS 역할코드,
+    CASE r.shortname
+        WHEN 'editingteacher' THEN '주담당교수'
+        WHEN 'teacher'        THEN '보조교수'
+        ELSE r.name
+    END                                         AS 역할명,
+    FROM_UNIXTIME(ra.timemodified)              AS 배정일시
+FROM mdl_role_assignments ra
+JOIN mdl_context ctx    ON ra.contextid = ctx.id AND ctx.contextlevel = 50  -- 50=코스레벨
+JOIN mdl_course c       ON ctx.instanceid = c.id
+JOIN mdl_user u         ON ra.userid = u.id
+JOIN mdl_role r         ON ra.roleid = r.id
+JOIN mdl_course_categories cc ON c.category = cc.id
+WHERE u.deleted = 0
+  AND r.shortname IN ('editingteacher', 'teacher')
+ORDER BY c.id, r.shortname, u.lastname, u.firstname;
+
+
+-- 8-2. 특정 과목 교수 상세 정보 (팀티칭 포함)
+-- ※ WHERE c.id = @course_id 부분을 실제 코스ID로 변경하세요
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    c.fullname                                  AS 코스명,
+    u.id                                        AS user_id,
+    u.username                                  AS 사용자ID,
+    u.lastname                                  AS 성,
+    u.firstname                                 AS 이름,
+    u.email                                     AS 이메일,
+    u.phone1                                    AS 전화번호,
+    u.department                                AS 소속,
+    r.shortname                                 AS 역할코드,
+    CASE r.shortname
+        WHEN 'editingteacher' THEN '주담당교수'
+        WHEN 'teacher'        THEN '보조교수'
+        ELSE r.name
+    END                                         AS 역할명,
+    -- 해당 교수가 이 코스에서 맡은 활동 수 (quiz, assign 등 생성자 기준)
+    (SELECT COUNT(DISTINCT cm.id)
+     FROM mdl_course_modules cm
+     JOIN mdl_modules m ON cm.module = m.id
+     WHERE cm.course = c.id
+       AND m.name IN ('quiz', 'assign', 'forum', 'resource', 'page', 'url')
+       AND cm.addedby = u.id)                   AS 생성활동수,
+    -- 마지막 접근 시간
+    (SELECT FROM_UNIXTIME(MAX(l.timecreated))
+     FROM mdl_logstore_standard_log l
+     WHERE l.userid = u.id
+       AND l.courseid = c.id)                   AS 마지막접근
+FROM mdl_role_assignments ra
+JOIN mdl_context ctx    ON ra.contextid = ctx.id AND ctx.contextlevel = 50
+JOIN mdl_course c       ON ctx.instanceid = c.id
+JOIN mdl_user u         ON ra.userid = u.id
+JOIN mdl_role r         ON ra.roleid = r.id
+WHERE u.deleted = 0
+  AND r.shortname IN ('editingteacher', 'teacher')
+  AND c.id = @course_id
+ORDER BY
+    CASE r.shortname
+        WHEN 'editingteacher' THEN 1
+        WHEN 'teacher'        THEN 2
+        ELSE 3
+    END,
+    u.lastname, u.firstname;
+
+
+-- 8-3. 교수별 담당 과목 목록 (역할별 분리)
+-- ※ WHERE u.id = @user_id 부분을 실제 사용자ID로 변경하세요
+SELECT
+    u.id                                        AS user_id,
+    u.username                                  AS 사용자ID,
+    u.lastname                                  AS 성,
+    u.firstname                                 AS 이름,
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    c.fullname                                  AS 코스명,
+    cc.name                                     AS 카테고리명,
+    r.shortname                                 AS 역할코드,
+    CASE r.shortname
+        WHEN 'editingteacher' THEN '주담당교수'
+        WHEN 'teacher'        THEN '보조교수'
+    END                                         AS 역할명,
+    c.format                                    AS 코스포맷,
+    c.visible                                   AS 표시여부,
+    FROM_UNIXTIME(c.startdate)                  AS 시작일,
+    CASE WHEN c.enddate > 0
+         THEN FROM_UNIXTIME(c.enddate)
+         ELSE NULL END                          AS 종료일,
+    -- 수강생 수
+    (SELECT COUNT(DISTINCT ue2.userid)
+     FROM mdl_user_enrolments ue2
+     JOIN mdl_enrol e2 ON ue2.enrolid = e2.id
+     JOIN mdl_user u2 ON ue2.userid = u2.id
+     WHERE e2.courseid = c.id
+       AND u2.deleted = 0
+       AND ue2.status = 0)                      AS 수강생수
+FROM mdl_role_assignments ra
+JOIN mdl_context ctx    ON ra.contextid = ctx.id AND ctx.contextlevel = 50
+JOIN mdl_course c       ON ctx.instanceid = c.id
+JOIN mdl_user u         ON ra.userid = u.id
+JOIN mdl_role r         ON ra.roleid = r.id
+JOIN mdl_course_categories cc ON c.category = cc.id
+WHERE u.deleted = 0
+  AND r.shortname IN ('editingteacher', 'teacher')
+  AND u.id = @user_id
+ORDER BY c.startdate DESC, r.shortname;
+
+
+-- 8-4. 과목별 주담당교수 + 보조교수 GROUP_CONCAT 요약
+-- 팀티칭 과목을 한 행에 모든 교수 목록으로 표시
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    c.fullname                                  AS 코스명,
+    cc.name                                     AS 카테고리명,
+    -- 주담당교수 목록 (editingteacher)
+    GROUP_CONCAT(
+        DISTINCT CASE WHEN r.shortname = 'editingteacher'
+            THEN CONCAT(u.lastname, u.firstname, '(', u.email, ')')
+        END SEPARATOR ', '
+    )                                           AS 주담당교수목록,
+    -- 보조교수 목록 (teacher)
+    GROUP_CONCAT(
+        DISTINCT CASE WHEN r.shortname = 'teacher'
+            THEN CONCAT(u.lastname, u.firstname, '(', u.email, ')')
+        END SEPARATOR ', '
+    )                                           AS 보조교수목록,
+    -- 전체 교수 수
+    COUNT(DISTINCT CASE WHEN r.shortname IN ('editingteacher', 'teacher')
+        THEN u.id END)                          AS 총교수수,
+    -- 수강생 수
+    (SELECT COUNT(DISTINCT ue2.userid)
+     FROM mdl_user_enrolments ue2
+     JOIN mdl_enrol e2 ON ue2.enrolid = e2.id
+     JOIN mdl_user u2 ON ue2.userid = u2.id
+     WHERE e2.courseid = c.id
+       AND u2.deleted = 0
+       AND ue2.status = 0)                      AS 수강생수,
+    FROM_UNIXTIME(c.startdate)                  AS 시작일
+FROM mdl_course c
+JOIN mdl_course_categories cc ON c.category = cc.id
+JOIN mdl_context ctx    ON ctx.instanceid = c.id AND ctx.contextlevel = 50
+LEFT JOIN mdl_role_assignments ra ON ra.contextid = ctx.id
+LEFT JOIN mdl_role r          ON ra.roleid = r.id
+LEFT JOIN mdl_user u          ON ra.userid = u.id AND u.deleted = 0
+WHERE c.id > 1
+GROUP BY c.id, c.shortname, c.fullname, cc.name, c.startdate
+ORDER BY c.id;
+
+
+-- 8-5. 교수별 연간 담당 과목 수 + 수강생 수 요약
+-- ※ WHERE 절의 연도 조건을 조정하세요
+SELECT
+    u.id                                        AS user_id,
+    u.username                                  AS 사용자ID,
+    u.lastname                                  AS 성,
+    u.firstname                                 AS 이름,
+    u.department                                AS 소속,
+    -- 주담당 과목 수
+    COUNT(DISTINCT CASE WHEN r.shortname = 'editingteacher'
+        THEN c.id END)                          AS 주담당과목수,
+    -- 보조 과목 수
+    COUNT(DISTINCT CASE WHEN r.shortname = 'teacher'
+        THEN c.id END)                          AS 보조과목수,
+    -- 총 담당 과목 수
+    COUNT(DISTINCT c.id)                        AS 총담당과목수,
+    -- 총 수강생 수 (중복 제외 - 같은 학생이 여러 과목에 있을 수 있음)
+    (SELECT COUNT(DISTINCT ue2.userid)
+     FROM mdl_user_enrolments ue2
+     JOIN mdl_enrol e2 ON ue2.enrolid = e2.id
+     JOIN mdl_user u2 ON ue2.userid = u2.id
+     WHERE e2.courseid IN (
+         SELECT ctx2.instanceid
+         FROM mdl_context ctx2
+         JOIN mdl_role_assignments ra2 ON ra2.contextid = ctx2.id
+         JOIN mdl_role r2 ON ra2.roleid = r2.id
+         WHERE ctx2.contextlevel = 50
+           AND ra2.userid = u.id
+           AND r2.shortname IN ('editingteacher', 'teacher')
+     )
+     AND u2.deleted = 0 AND ue2.status = 0)     AS 총수강생수_고유
+FROM mdl_role_assignments ra
+JOIN mdl_context ctx    ON ra.contextid = ctx.id AND ctx.contextlevel = 50
+JOIN mdl_course c       ON ctx.instanceid = c.id
+JOIN mdl_user u         ON ra.userid = u.id
+JOIN mdl_role r         ON ra.roleid = r.id
+WHERE u.deleted = 0
+  AND r.shortname IN ('editingteacher', 'teacher')
+  AND c.startdate >= UNIX_TIMESTAMP('2026-01-01')   -- 연도 조건
+  AND c.startdate <  UNIX_TIMESTAMP('2027-01-01')
+GROUP BY u.id, u.username, u.lastname, u.firstname, u.department
+ORDER BY COUNT(DISTINCT c.id) DESC, u.lastname;
