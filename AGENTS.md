@@ -8,7 +8,7 @@ Moodle LMS 데이터 마이그레이션을 위한 SQL 쿼리 모음. Moodle DB�
 
 - `01.reference/moodle_database_schema_reference.md` — Moodle 4.x/5.x DB 스키마 레퍼런스
 - `02.schema/moodle_db_schema.html` — DB 스키마 시각화
-- `03.sql/moodle_data_queries.sql` — 쿼리 모음 (섹션 1~7)
+- `03.sql/moodle_data_queries.sql` — 쿼리 모음 (섹션 1~13, 이관용 포함)
 
 ## SQL Conventions
 

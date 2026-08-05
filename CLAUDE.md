@@ -13,7 +13,17 @@ Moodle LMS 데이터 마이그레이션 프로젝트. Moodle DB에서 자율강�
 - `02.schema/` — DB 스키마 시각화
   - `moodle_db_schema.html` — DB 스키마 시각화 HTML 문서
 - `03.sql/` — 데이터 추출 쿼리
-  - `moodle_data_queries.sql` — 쿼리 모음 (섹션 1~7, 자율강좌 정보 → 과제/동영상 학습까지)
+  - `moodle_data_queries.sql` — 쿼리 모음 (섹션 1~13, 자율강좌 정보 → LMS/LXP 이관용 추출까지)
+
+## Section Map (moodle_data_queries.sql)
+
+- 1. 자율강좌 정보 / 2. 수강신청 / 3. 주차·회차 구조 / 4. 모듈 콘텐츠 정보
+- 5. 학생 참여 / 6. 주차별 콘텐츠+학습·출석 / 7. 과제·동영상 학습 / 8. 교수 배정
+- 9. 이관용 콘텐츠 본문 전체 추출 (LEFT 잘림 없음)
+- 10. 퀴즈 문제은행 (Moodle 4.x question_references 경유)
+- 11. 성적부 Gradebook (카테고리/항목/최종성적/스케일)
+- 12. 콘텐츠 패키지 (SCORM/H5P/Book/Lesson)
+- 13. 그룹/완료기준/접근제한/배지/사용자 상세
 
 ## SQL Query Conventions
 

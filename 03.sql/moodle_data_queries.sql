@@ -2064,3 +2064,916 @@ WHERE u.deleted = 0
   AND c.startdate <  UNIX_TIMESTAMP('2027-01-01')
 GROUP BY u.id, u.username, u.lastname, u.firstname, u.department
 ORDER BY COUNT(DISTINCT c.id) DESC, u.lastname;
+
+
+-- ============================================================
+-- 9. 이관용 콘텐츠 본문 전체 추출
+-- ※ LEFT() 잘림 없이 전체 본문을 추출하는 이관 전용 쿼리
+-- ============================================================
+
+-- 9-1. 코스 전체 정보 (코스 설명 + 대표 파일 포함)
+SELECT
+    c.id                                        AS course_id,
+    c.fullname                                  AS 코스명,
+    c.shortname                                 AS 코스약칭,
+    c.idnumber                                  AS 외부ID,
+    cc.id                                       AS 카테고리ID,
+    cc.name                                     AS 카테고리명,
+    cc.idnumber                                 AS 카테고리외부ID,
+    c.summary                                   AS 코스설명_전체,
+    c.summaryformat                             AS 코스설명포맷,
+    c.format                                    AS 코스포맷,
+    c.showgrades                                AS 성적표시,
+    c.enablecompletion                          AS 완료추적사용,
+    c.newsitems                                 AS 뉴스항목수,
+    c.numsections                               AS 섹션수설정,
+    c.maxbytes                                  AS 최대업로드크기,
+    c.visible                                   AS 표시여부,
+    c.requested                                 AS 요청생성여부,
+    c.startdate                                 AS 시작일_epoch,
+    FROM_UNIXTIME(c.startdate)                  AS 시작일,
+    CASE WHEN c.enddate > 0
+         THEN FROM_UNIXTIME(c.enddate)
+         ELSE NULL END                          AS 종료일,
+    FROM_UNIXTIME(c.timecreated)                AS 생성일시,
+    FROM_UNIXTIME(c.timemodified)               AS 수정일시,
+    -- 코스 대표 이미지/파일 (overview files)
+    (SELECT GROUP_CONCAT(
+                CONCAT(f.filename, ' (', ROUND(f.filesize/1024, 1), 'KB)')
+                SEPARATOR ', ')
+     FROM mdl_files f
+     JOIN mdl_context ctx ON f.contextid = ctx.id
+     WHERE ctx.contextlevel = 50
+       AND ctx.instanceid = c.id
+       AND f.component = 'course'
+       AND f.filearea = 'overviewfiles'
+       AND f.filename <> '.')                   AS 코스대표파일
+FROM mdl_course c
+JOIN mdl_course_categories cc ON c.category = cc.id
+WHERE c.id > 1
+ORDER BY cc.name, c.fullname;
+
+
+-- 9-2. 섹션(주차) 요약문 전체
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    cs.id                                       AS section_id,
+    cs.section                                  AS 주차번호,
+    COALESCE(cs.name,
+             CONCAT(cs.section, '주차'))        AS 주차명,
+    cs.summary                                  AS 주차설명_전체,
+    cs.summaryformat                            AS 주차설명포맷,
+    cs.visible                                  AS 표시여부,
+    cs.sequence                                 AS 활동순서,
+    FROM_UNIXTIME(cs.timemodified)              AS 수정일시
+FROM mdl_course c
+JOIN mdl_course_sections cs ON cs.course = c.id
+WHERE c.id = @course_id
+ORDER BY cs.section;
+
+
+-- 9-3. 전체 모듈 설명(intro) 전문 — 잘림 없음
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    cs.section                                  AS 주차번호,
+    cm.id                                       AS cmid,
+    m.name                                      AS 모듈타입,
+    cm.instance                                 AS instance_id,
+    CASE m.name
+        WHEN 'assign'      THEN (SELECT name FROM mdl_assign      WHERE id = cm.instance)
+        WHEN 'quiz'        THEN (SELECT name FROM mdl_quiz        WHERE id = cm.instance)
+        WHEN 'forum'       THEN (SELECT name FROM mdl_forum       WHERE id = cm.instance)
+        WHEN 'resource'    THEN (SELECT name FROM mdl_resource    WHERE id = cm.instance)
+        WHEN 'url'         THEN (SELECT name FROM mdl_url         WHERE id = cm.instance)
+        WHEN 'page'        THEN (SELECT name FROM mdl_page        WHERE id = cm.instance)
+        WHEN 'label'       THEN (SELECT name FROM mdl_label       WHERE id = cm.instance)
+        WHEN 'book'        THEN (SELECT name FROM mdl_book        WHERE id = cm.instance)
+        WHEN 'folder'      THEN (SELECT name FROM mdl_folder      WHERE id = cm.instance)
+        WHEN 'choice'      THEN (SELECT name FROM mdl_choice      WHERE id = cm.instance)
+        WHEN 'feedback'    THEN (SELECT name FROM mdl_feedback    WHERE id = cm.instance)
+        WHEN 'glossary'    THEN (SELECT name FROM mdl_glossary    WHERE id = cm.instance)
+        WHEN 'lesson'      THEN (SELECT name FROM mdl_lesson      WHERE id = cm.instance)
+        WHEN 'lti'         THEN (SELECT name FROM mdl_lti         WHERE id = cm.instance)
+        WHEN 'scorm'       THEN (SELECT name FROM mdl_scorm       WHERE id = cm.instance)
+        WHEN 'wiki'        THEN (SELECT name FROM mdl_wiki        WHERE id = cm.instance)
+        WHEN 'workshop'    THEN (SELECT name FROM mdl_workshop    WHERE id = cm.instance)
+        WHEN 'h5pactivity' THEN (SELECT name FROM mdl_h5pactivity WHERE id = cm.instance)
+        WHEN 'attendance'  THEN (SELECT name FROM mdl_attendance  WHERE id = cm.instance)
+        ELSE CONCAT('[', m.name, ']')
+    END                                         AS 활동명,
+    CASE m.name
+        WHEN 'assign'      THEN (SELECT intro FROM mdl_assign      WHERE id = cm.instance)
+        WHEN 'quiz'        THEN (SELECT intro FROM mdl_quiz        WHERE id = cm.instance)
+        WHEN 'forum'       THEN (SELECT intro FROM mdl_forum       WHERE id = cm.instance)
+        WHEN 'resource'    THEN (SELECT intro FROM mdl_resource    WHERE id = cm.instance)
+        WHEN 'url'         THEN (SELECT intro FROM mdl_url         WHERE id = cm.instance)
+        WHEN 'page'        THEN (SELECT intro FROM mdl_page        WHERE id = cm.instance)
+        WHEN 'label'       THEN (SELECT intro FROM mdl_label       WHERE id = cm.instance)
+        WHEN 'book'        THEN (SELECT intro FROM mdl_book        WHERE id = cm.instance)
+        WHEN 'folder'      THEN (SELECT intro FROM mdl_folder      WHERE id = cm.instance)
+        WHEN 'choice'      THEN (SELECT intro FROM mdl_choice      WHERE id = cm.instance)
+        WHEN 'feedback'    THEN (SELECT intro FROM mdl_feedback    WHERE id = cm.instance)
+        WHEN 'glossary'    THEN (SELECT intro FROM mdl_glossary    WHERE id = cm.instance)
+        WHEN 'lesson'      THEN (SELECT intro FROM mdl_lesson      WHERE id = cm.instance)
+        WHEN 'lti'         THEN (SELECT intro FROM mdl_lti         WHERE id = cm.instance)
+        WHEN 'scorm'       THEN (SELECT intro FROM mdl_scorm       WHERE id = cm.instance)
+        WHEN 'wiki'        THEN (SELECT intro FROM mdl_wiki        WHERE id = cm.instance)
+        WHEN 'workshop'    THEN (SELECT intro FROM mdl_workshop    WHERE id = cm.instance)
+        WHEN 'h5pactivity' THEN (SELECT intro FROM mdl_h5pactivity WHERE id = cm.instance)
+        WHEN 'attendance'  THEN (SELECT intro FROM mdl_attendance  WHERE id = cm.instance)
+        ELSE NULL
+    END                                         AS 설명_전체,
+    CASE m.name
+        WHEN 'assign'      THEN (SELECT introformat FROM mdl_assign      WHERE id = cm.instance)
+        WHEN 'quiz'        THEN (SELECT introformat FROM mdl_quiz        WHERE id = cm.instance)
+        WHEN 'forum'       THEN (SELECT introformat FROM mdl_forum       WHERE id = cm.instance)
+        WHEN 'resource'    THEN (SELECT introformat FROM mdl_resource    WHERE id = cm.instance)
+        WHEN 'page'        THEN (SELECT introformat FROM mdl_page        WHERE id = cm.instance)
+        WHEN 'book'        THEN (SELECT introformat FROM mdl_book        WHERE id = cm.instance)
+        WHEN 'lesson'      THEN (SELECT introformat FROM mdl_lesson      WHERE id = cm.instance)
+        WHEN 'scorm'       THEN (SELECT introformat FROM mdl_scorm       WHERE id = cm.instance)
+        WHEN 'h5pactivity' THEN (SELECT introformat FROM mdl_h5pactivity WHERE id = cm.instance)
+        ELSE NULL
+    END                                         AS 설명포맷
+FROM mdl_course c
+JOIN mdl_course_sections cs ON cs.course = c.id
+JOIN mdl_course_modules cm  ON cm.section = cs.id AND cm.course = c.id
+JOIN mdl_modules m          ON cm.module = m.id
+WHERE c.id = @course_id
+ORDER BY cs.section, FIND_IN_SET(cm.id, cs.sequence);
+
+
+-- 9-4. 페이지(page) 모듈 본문 전체
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    cs.section                                  AS 주차번호,
+    cm.id                                       AS cmid,
+    p.id                                        AS page_id,
+    p.name                                      AS 페이지명,
+    p.intro                                     AS 페이지설명_전체,
+    p.content                                   AS 페이지내용_전체,
+    p.contentformat                             AS 내용포맷,
+    p.display                                   AS 표시방식코드,
+    p.displayoptions                            AS 표시옵션_JSON,
+    FROM_UNIXTIME(p.timemodified)               AS 수정일시
+FROM mdl_course c
+JOIN mdl_course_sections cs ON cs.course = c.id
+JOIN mdl_course_modules cm  ON cm.section = cs.id AND cm.course = c.id
+JOIN mdl_modules m          ON cm.module = m.id AND m.name = 'page'
+JOIN mdl_page p             ON cm.instance = p.id
+WHERE c.id = @course_id
+ORDER BY cs.section, cm.id;
+
+
+-- 9-5. 라벨(label) 모듈 본문 전체
+-- 라벨은 intro 필드에 본문(텍스트/미디어 임베드)이 저장됨
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    cs.section                                  AS 주차번호,
+    cm.id                                       AS cmid,
+    l.id                                        AS label_id,
+    l.name                                      AS 라벨명,
+    l.intro                                     AS 라벨본문_전체,
+    l.introformat                               AS 본문포맷,
+    FROM_UNIXTIME(l.timemodified)               AS 수정일시
+FROM mdl_course c
+JOIN mdl_course_sections cs ON cs.course = c.id
+JOIN mdl_course_modules cm  ON cm.section = cs.id AND cm.course = c.id
+JOIN mdl_modules m          ON cm.module = m.id AND m.name = 'label'
+JOIN mdl_label l            ON cm.instance = l.id
+WHERE c.id = @course_id
+ORDER BY cs.section, cm.id;
+
+
+-- 9-6. 포럼 게시글 전문 + 첨부파일 (이관용)
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    f.id                                        AS forum_id,
+    f.name                                      AS 포럼명,
+    f.type                                      AS 포럼타입,
+    fd.id                                       AS discussion_id,
+    fd.name                                     AS 토론주제,
+    fd.pinned                                   AS 고정여부,
+    fp.id                                       AS post_id,
+    fp.parent                                   AS 부모글ID,
+    u.id                                        AS user_id,
+    u.username                                  AS 사용자ID,
+    CONCAT(u.lastname, u.firstname)             AS 작성자명,
+    fp.subject                                  AS 게시글제목,
+    fp.message                                  AS 게시글내용_전체,
+    fp.messageformat                            AS 내용포맷,
+    FROM_UNIXTIME(fp.created)                   AS 작성일시,
+    FROM_UNIXTIME(fp.modified)                  AS 수정일시,
+    -- 첨부파일
+    (SELECT GROUP_CONCAT(
+                CONCAT(ff.filename, ' (', ROUND(ff.filesize/1024, 1), 'KB)')
+                SEPARATOR ', ')
+     FROM mdl_files ff
+     JOIN mdl_context ctx ON ff.contextid = ctx.id
+     WHERE ctx.contextlevel = 70
+       AND ctx.instanceid = cm.id
+       AND ff.component = 'mod_forum'
+       AND ff.filearea = 'attachment'
+       AND ff.itemid = fp.id
+       AND ff.filename <> '.')                  AS 첨부파일목록
+FROM mdl_forum_posts fp
+JOIN mdl_forum_discussions fd ON fp.discussion = fd.id
+JOIN mdl_forum f              ON fd.forum = f.id
+JOIN mdl_course c             ON f.course = c.id
+JOIN mdl_course_modules cm    ON cm.instance = f.id AND cm.course = c.id
+JOIN mdl_modules mo           ON cm.module = mo.id AND mo.name = 'forum'
+JOIN mdl_user u               ON fp.userid = u.id
+WHERE c.id = @course_id
+  AND u.deleted = 0
+  AND fp.deleted = 0
+ORDER BY f.id, fd.id, fp.created;
+
+
+-- 9-7. 코스 전체 파일 인벤토리 (일괄 복사용)
+-- 코스 레벨 파일 + 모든 모듈 파일을 contenthash 기반 저장경로와 함께 추출
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    CASE ctx.contextlevel
+         WHEN 50 THEN '코스'
+         WHEN 70 THEN '모듈'
+    END                                         AS 컨텍스트유형,
+    m.name                                      AS 모듈타입,
+    f.component                                 AS 컴포넌트,
+    f.filearea                                  AS 파일영역,
+    f.itemid                                    AS 항목ID,
+    f.id                                        AS file_id,
+    f.contenthash                               AS 컨텐츠해시,
+    f.filename                                  AS 파일명,
+    f.filepath                                  AS 파일경로,
+    f.mimetype                                  AS MIME타입,
+    ROUND(f.filesize / 1024, 1)                 AS 파일크기_KB,
+    f.author                                    AS 작성자,
+    f.license                                   AS 라이선스,
+    FROM_UNIXTIME(f.timecreated)                AS 파일생성일시,
+    CONCAT(
+        LEFT(f.contenthash, 2), '/',
+        SUBSTRING(f.contenthash, 3, 2), '/',
+        f.contenthash
+    )                                           AS 실제저장경로
+FROM mdl_files f
+JOIN mdl_context ctx        ON ctx.id = f.contextid
+JOIN mdl_course c           ON c.id = @course_id
+LEFT JOIN mdl_course_modules cm ON ctx.contextlevel = 70
+                                AND ctx.instanceid = cm.id
+LEFT JOIN mdl_modules m     ON cm.module = m.id
+WHERE f.filename <> '.'
+  AND f.filesize > 0
+  AND (
+      (ctx.contextlevel = 50 AND ctx.instanceid = c.id)
+      OR (ctx.contextlevel = 70 AND cm.course = c.id)
+  )
+ORDER BY ctx.contextlevel, m.name, f.component, f.filearea, f.filename;
+
+
+-- ============================================================
+-- 10. 퀴즈 문제은행 추출 (이관용)
+-- ※ Moodle 4.x 기준: quiz_slots → question_references → question_versions → question
+-- ※ Moodle 3.x 이하는 quiz_slots.questionid 직접 참조로 대체
+-- ============================================================
+
+-- 10-1. 문제 카테고리 목록 (코스 + 활동 수준)
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    qc.id                                       AS category_id,
+    qc.name                                     AS 카테고리명,
+    qc.info                                     AS 카테고리설명,
+    qc.sortorder                                AS 정렬순서,
+    CASE ctx.contextlevel
+         WHEN 50 THEN '코스수준'
+         WHEN 70 THEN '활동수준'
+    END                                         AS 카테고리범위,
+    (SELECT COUNT(*)
+     FROM mdl_question_bank_entries qbe
+     WHERE qbe.questioncategoryid = qc.id)      AS 문제수
+FROM mdl_question_categories qc
+JOIN mdl_context ctx ON ctx.id = qc.contextid
+JOIN mdl_course c    ON c.id = @course_id
+WHERE (ctx.contextlevel = 50 AND ctx.instanceid = c.id)
+   OR (ctx.contextlevel = 70 AND ctx.instanceid IN (
+        SELECT cm.id FROM mdl_course_modules cm WHERE cm.course = c.id))
+ORDER BY ctx.contextlevel, qc.sortorder, qc.name;
+
+
+-- 10-2. 퀴즈 → 슬롯 → 문제 매핑 (문제 순서 + 배점)
+-- ※ Moodle 4.x question_references 경유 방식
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    cs.section                                  AS 주차번호,
+    q.id                                        AS quiz_id,
+    q.name                                      AS 퀴즈명,
+    qs.slot                                     AS 슬롯번호,
+    qs.page                                     AS 페이지번호,
+    qs.maxmark                                  AS 슬롯배점,
+    qs.requireprevious                          AS 이전문제필수여부,
+    qq.id                                       AS question_id,
+    qq.name                                     AS 문제명,
+    qq.qtype                                    AS 문제유형,
+    qq.defaultmark                              AS 기본배점,
+    qbe.idnumber                                AS 문제은행ID,
+    qv.version                                  AS 문제버전
+FROM mdl_course c
+JOIN mdl_course_sections cs ON cs.course = c.id
+JOIN mdl_course_modules cm  ON cm.section = cs.id AND cm.course = c.id
+JOIN mdl_modules mo         ON cm.module = mo.id AND mo.name = 'quiz'
+JOIN mdl_quiz q             ON cm.instance = q.id
+JOIN mdl_context ctx        ON ctx.contextlevel = 70 AND ctx.instanceid = cm.id
+JOIN mdl_quiz_slots qs      ON qs.quizid = q.id
+JOIN mdl_question_references qr ON qr.usingcontextid = ctx.id
+                               AND qr.component = 'mod_quiz'
+                               AND qr.questionarea = 'slot'
+                               AND qr.itemid = qs.id
+JOIN mdl_question_bank_entries qbe ON qbe.id = qr.questionbankentryid
+JOIN mdl_question_versions qv ON qv.questionbankentryid = qbe.id
+    AND qv.version = CASE
+        WHEN qr.version IS NOT NULL THEN qr.version
+        ELSE (SELECT MAX(qv2.version)
+              FROM mdl_question_versions qv2
+              WHERE qv2.questionbankentryid = qbe.id)
+    END
+JOIN mdl_question qq ON qq.id = qv.questionid
+WHERE c.id = @course_id
+ORDER BY q.id, qs.slot;
+
+
+-- 10-3. 문제 내용 + 선택지/정답 전체
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    q.id                                        AS quiz_id,
+    q.name                                      AS 퀴즈명,
+    qq.id                                       AS question_id,
+    qq.name                                     AS 문제명,
+    qq.qtype                                    AS 문제유형,
+    qq.questiontext                             AS 문제내용_전체,
+    qq.questiontextformat                       AS 문제내용포맷,
+    qq.generalfeedback                          AS 일반피드백_전체,
+    qq.generalfeedbackformat                    AS 일반피드백포맷,
+    qq.defaultmark                              AS 기본배점,
+    qq.penalty                                  AS 감점비율,
+    qq.idnumber                                 AS 문제외부ID,
+    qa.id                                       AS answer_id,
+    qa.answer                                   AS 선택지내용,
+    qa.answerformat                             AS 선택지포맷,
+    qa.fraction                                 AS 선택지점수비율,
+    qa.feedback                                 AS 선택지피드백,
+    CASE WHEN qa.fraction = 1 THEN '정답'
+         WHEN qa.fraction > 0 THEN '부분정답'
+         ELSE '오답' END                        AS 정답구분
+FROM mdl_course c
+JOIN mdl_course_modules cm  ON cm.course = c.id
+JOIN mdl_modules mo         ON cm.module = mo.id AND mo.name = 'quiz'
+JOIN mdl_quiz q             ON cm.instance = q.id
+JOIN mdl_context ctx        ON ctx.contextlevel = 70 AND ctx.instanceid = cm.id
+JOIN mdl_quiz_slots qs      ON qs.quizid = q.id
+JOIN mdl_question_references qr ON qr.usingcontextid = ctx.id
+                               AND qr.component = 'mod_quiz'
+                               AND qr.questionarea = 'slot'
+                               AND qr.itemid = qs.id
+JOIN mdl_question_bank_entries qbe ON qbe.id = qr.questionbankentryid
+JOIN mdl_question_versions qv ON qv.questionbankentryid = qbe.id
+    AND qv.version = CASE
+        WHEN qr.version IS NOT NULL THEN qr.version
+        ELSE (SELECT MAX(qv2.version)
+              FROM mdl_question_versions qv2
+              WHERE qv2.questionbankentryid = qbe.id)
+    END
+JOIN mdl_question qq ON qq.id = qv.questionid
+LEFT JOIN mdl_question_answers qa ON qa.question = qq.id
+WHERE c.id = @course_id
+ORDER BY q.id, qs.slot, qa.id;
+
+
+-- 10-4. 문제별 학생 응답 상세 (question_attempts)
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    q.name                                      AS 퀴즈명,
+    qat.attempt                                 AS 시도번호,
+    u.id                                        AS user_id,
+    u.username                                  AS 사용자ID,
+    CONCAT(u.lastname, u.firstname)             AS 학생명,
+    qatt.slot                                   AS 슬롯번호,
+    qq.name                                     AS 문제명,
+    qq.qtype                                    AS 문제유형,
+    qatt.questionsummary                        AS 문제요약,
+    qatt.responsesummary                        AS 학생응답요약,
+    qatt.rightanswer                            AS 정답,
+    qatt.maxmark                                AS 최대점수,
+    qatt.minfraction                            AS 최소비율,
+    qatt.maxfraction                            AS 최대비율,
+    qatt.flagged                                AS 플래그여부,
+    qatt.behaviour                              AS 행동방식,
+    FROM_UNIXTIME(qatt.timemodified)            AS 응답일시
+FROM mdl_quiz_attempts qat
+JOIN mdl_quiz q             ON qat.quiz = q.id
+JOIN mdl_course c           ON q.course = c.id
+JOIN mdl_user u             ON qat.userid = u.id
+JOIN mdl_question_usages qu ON qu.id = qat.uniqueid
+JOIN mdl_question_attempts qatt ON qatt.questionusageid = qu.id
+JOIN mdl_question qq        ON qq.id = qatt.questionid
+WHERE c.id = @course_id
+  AND u.deleted = 0
+  AND qat.preview = 0
+ORDER BY q.id, qat.attempt, u.lastname, qatt.slot;
+
+
+-- ============================================================
+-- 11. 성적부(Gradebook) 추출 (이관용)
+-- ============================================================
+
+-- 11-1. 성적 카테고리 구조
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    gc.id                                       AS category_id,
+    gc.fullname                                 AS 성적카테고리명,
+    gc.parent                                   AS 부모카테고리ID,
+    gc.depth                                    AS 깊이,
+    gc.path                                     AS 계층경로,
+    CASE gc.aggregation
+         WHEN 0  THEN '평균'
+         WHEN 2  THEN '중위수'
+         WHEN 4  THEN '최소값'
+         WHEN 6  THEN '최대값'
+         WHEN 10 THEN '가중평균'
+         WHEN 11 THEN '단순가중평균'
+         WHEN 13 THEN '자연합산'
+         ELSE CONCAT('코드:', gc.aggregation)
+    END                                         AS 집계방식,
+    gc.keephigh                                 AS 상위유지수,
+    gc.droplow                                  AS 하위제외수,
+    gc.aggregateonlygraded                      AS 채점항목만집계,
+    gc.hidden                                   AS 숨김여부
+FROM mdl_course c
+JOIN mdl_grade_categories gc ON gc.courseid = c.id
+WHERE c.id = @course_id
+ORDER BY gc.depth, gc.fullname;
+
+
+-- 11-2. 성적 항목 구조 (배점/가중치/계산식 포함)
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    gi.id                                       AS item_id,
+    gi.itemname                                 AS 성적항목명,
+    gi.itemtype                                 AS 항목유형,
+    gi.itemmodule                               AS 모듈명,
+    gi.iteminstance                             AS 인스턴스ID,
+    gi.itemnumber                               AS 항목번호,
+    gi.idnumber                                 AS 외부ID,
+    gc.fullname                                 AS 소속카테고리,
+    CASE gi.gradetype
+         WHEN 0 THEN '없음'
+         WHEN 1 THEN '점수'
+         WHEN 2 THEN '스케일'
+         WHEN 3 THEN '텍스트'
+    END                                         AS 점수유형,
+    gi.grademax                                 AS 최대점수,
+    gi.grademin                                 AS 최소점수,
+    gi.gradepass                                AS 합격선,
+    gi.scaleid                                  AS 스케일ID,
+    gi.aggregationcoef                          AS 가중치계수,
+    gi.aggregationcoef2                         AS 가중치,
+    gi.weightoverride                           AS 가중치재정의여부,
+    gi.multfactor                               AS 곱셈계수,
+    gi.plusfactor                               AS 덧셈계수,
+    gi.calculation                              AS 계산식,
+    gi.sortorder                                AS 정렬순서,
+    gi.hidden                                   AS 숨김여부,
+    gi.locked                                   AS 잠금여부
+FROM mdl_course c
+JOIN mdl_grade_items gi ON gi.courseid = c.id
+LEFT JOIN mdl_grade_categories gc ON gc.id = gi.categoryid
+WHERE c.id = @course_id
+ORDER BY gi.sortorder;
+
+
+-- 11-3. 학생별 최종 성적 전체 (이관용)
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    u.id                                        AS user_id,
+    u.username                                  AS 사용자ID,
+    u.lastname                                  AS 성,
+    u.firstname                                 AS 이름,
+    gi.id                                       AS item_id,
+    gi.itemname                                 AS 성적항목명,
+    gi.itemtype                                 AS 항목유형,
+    gi.itemmodule                               AS 모듈명,
+    gi.grademax                                 AS 최대점수,
+    gi.grademin                                 AS 최소점수,
+    gg.rawgrade                                 AS 원점수,
+    gg.rawgrademax                              AS 원점수최대,
+    gg.finalgrade                               AS 최종점수,
+    gg.feedback                                 AS 피드백_전체,
+    gg.feedbackformat                           AS 피드백포맷,
+    gg.aggregationstatus                        AS 집계상태,
+    gg.aggregationweight                        AS 집계가중치,
+    CASE WHEN gg.excluded > 0 THEN '집계제외' ELSE NULL END   AS 집계제외여부,
+    CASE WHEN gg.overridden > 0 THEN '수동재정의' ELSE NULL END AS 재정의여부,
+    CASE WHEN gg.hidden > 0 THEN '숨김' ELSE NULL END         AS 숨김여부,
+    FROM_UNIXTIME(gg.timemodified)              AS 수정일시
+FROM mdl_grade_grades gg
+JOIN mdl_grade_items gi ON gi.id = gg.itemid
+JOIN mdl_course c       ON c.id = gi.courseid
+JOIN mdl_user u         ON u.id = gg.userid
+WHERE c.id = @course_id
+  AND u.deleted = 0
+ORDER BY u.lastname, u.firstname, gi.sortorder;
+
+
+-- 11-4. 스케일 목록 (해당 코스 + 사이트 공통)
+SELECT
+    s.id                                        AS scale_id,
+    s.name                                      AS 스케일명,
+    s.scale                                     AS 스케일값목록,
+    s.description                               AS 스케일설명,
+    CASE WHEN s.courseid = 0
+         THEN '사이트공통'
+         ELSE CONCAT('코스:', s.courseid)
+    END                                         AS 사용범위
+FROM mdl_scale s
+WHERE s.courseid = 0 OR s.courseid = @course_id
+ORDER BY s.courseid, s.name;
+
+
+-- ============================================================
+-- 12. 콘텐츠 패키지 추출 (SCORM/H5P/Book/Lesson)
+-- ============================================================
+
+-- 12-1. SCORM 패키지 파일 위치
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    cs.section                                  AS 주차번호,
+    sc.id                                       AS scorm_id,
+    sc.name                                     AS SCORM명,
+    sc.reference                                AS 패키지참조경로,
+    f.id                                        AS file_id,
+    f.contenthash                               AS 컨텐츠해시,
+    f.filename                                  AS 패키지파일명,
+    ROUND(f.filesize / 1024 / 1024, 2)          AS 파일크기_MB,
+    f.mimetype                                  AS MIME타입,
+    CONCAT(
+        LEFT(f.contenthash, 2), '/',
+        SUBSTRING(f.contenthash, 3, 2), '/',
+        f.contenthash
+    )                                           AS 실제저장경로
+FROM mdl_scorm sc
+JOIN mdl_course c           ON sc.course = c.id
+JOIN mdl_course_modules cm  ON cm.instance = sc.id AND cm.course = c.id
+JOIN mdl_modules mo         ON cm.module = mo.id AND mo.name = 'scorm'
+JOIN mdl_course_sections cs ON cm.section = cs.id
+JOIN mdl_context ctx        ON ctx.contextlevel = 70 AND ctx.instanceid = cm.id
+JOIN mdl_files f            ON f.contextid = ctx.id
+                           AND f.component = 'mod_scorm'
+                           AND f.filearea = 'package'
+                           AND f.filename <> '.'
+WHERE c.id = @course_id
+ORDER BY cs.section, sc.id;
+
+
+-- 12-2. H5P 활동 패키지 파일 위치
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    cs.section                                  AS 주차번호,
+    h.id                                        AS h5pactivity_id,
+    h.name                                      AS H5P활동명,
+    h.contenttype                               AS 콘텐츠유형,
+    h.grade                                     AS 배점,
+    h.grademethod                               AS 성적산출방법,
+    h.enabletracking                            AS 추적사용여부,
+    f.id                                        AS file_id,
+    f.contenthash                               AS 컨텐츠해시,
+    f.filename                                  AS 패키지파일명,
+    ROUND(f.filesize / 1024 / 1024, 2)          AS 파일크기_MB,
+    CONCAT(
+        LEFT(f.contenthash, 2), '/',
+        SUBSTRING(f.contenthash, 3, 2), '/',
+        f.contenthash
+    )                                           AS 실제저장경로
+FROM mdl_h5pactivity h
+JOIN mdl_course c           ON h.course = c.id
+JOIN mdl_course_modules cm  ON cm.instance = h.id AND cm.course = c.id
+JOIN mdl_modules mo         ON cm.module = mo.id AND mo.name = 'h5pactivity'
+JOIN mdl_course_sections cs ON cm.section = cs.id
+JOIN mdl_context ctx        ON ctx.contextlevel = 70 AND ctx.instanceid = cm.id
+LEFT JOIN mdl_files f       ON f.contextid = ctx.id
+                           AND f.component = 'mod_h5pactivity'
+                           AND f.filearea = 'package'
+                           AND f.filename <> '.'
+WHERE c.id = @course_id
+ORDER BY cs.section, h.id;
+
+
+-- 12-3. H5P 학습 시도 기록 (학생별)
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    h.name                                      AS H5P활동명,
+    u.id                                        AS user_id,
+    u.username                                  AS 사용자ID,
+    u.lastname                                  AS 성,
+    u.firstname                                 AS 이름,
+    ha.attempt                                  AS 시도번호,
+    ha.rawscore                                 AS 획득점수,
+    ha.maxscore                                 AS 만점,
+    CASE WHEN ha.maxscore > 0
+         THEN ROUND(ha.rawscore * 100.0 / ha.maxscore, 1)
+         ELSE NULL END                          AS 득점률_퍼센트,
+    ha.duration                                 AS 소요시간_초,
+    ha.completion                               AS 완료여부,
+    ha.success                                  AS 성공여부,
+    ha.scaled                                   AS 환산점수,
+    FROM_UNIXTIME(ha.timecreated)               AS 시도일시
+FROM mdl_h5pactivity_attempts ha
+JOIN mdl_h5pactivity h ON ha.h5pactivityid = h.id
+JOIN mdl_course c      ON h.course = c.id
+JOIN mdl_user u        ON u.id = ha.userid
+WHERE c.id = @course_id
+  AND u.deleted = 0
+ORDER BY h.id, u.lastname, u.firstname, ha.attempt;
+
+
+-- 12-4. Book 챕터 본문 전체
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    cs.section                                  AS 주차번호,
+    b.id                                        AS book_id,
+    b.name                                      AS 책명,
+    bc.id                                       AS chapter_id,
+    bc.pagenum                                  AS 페이지번호,
+    bc.subchapter                               AS 서브챕터번호,
+    bc.title                                    AS 챕터제목,
+    bc.content                                  AS 챕터내용_전체,
+    bc.contentformat                            AS 내용포맷,
+    bc.hidden                                   AS 숨김여부,
+    FROM_UNIXTIME(bc.timecreated)               AS 생성일시,
+    FROM_UNIXTIME(bc.timemodified)              AS 수정일시
+FROM mdl_book b
+JOIN mdl_course c           ON b.course = c.id
+JOIN mdl_course_modules cm  ON cm.instance = b.id AND cm.course = c.id
+JOIN mdl_modules mo         ON cm.module = mo.id AND mo.name = 'book'
+JOIN mdl_course_sections cs ON cm.section = cs.id
+JOIN mdl_book_chapters bc   ON bc.bookid = b.id
+WHERE c.id = @course_id
+ORDER BY b.id, bc.pagenum, bc.subchapter;
+
+
+-- 12-5. Lesson 페이지 본문 + 분기/정답 정보
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    cs.section                                  AS 주차번호,
+    l.id                                        AS lesson_id,
+    l.name                                      AS 레슨명,
+    lp.id                                       AS page_id,
+    lp.title                                    AS 페이지제목,
+    lp.contents                                 AS 페이지내용_전체,
+    lp.contentsformat                           AS 내용포맷,
+    CASE lp.qtype
+         WHEN 1    THEN '질문페이지'
+         WHEN 20   THEN '콘텐츠페이지'
+         WHEN 21   THEN '클러스터'
+         WHEN 30   THEN '클러스터종료'
+         WHEN 31   THEN '브랜치종료'
+         ELSE CONCAT('코드:', lp.qtype)
+    END                                         AS 페이지유형,
+    lp.prevpageid                               AS 이전페이지ID,
+    lp.nextpageid                               AS 다음페이지ID,
+    la.id                                       AS answer_id,
+    la.answer                                   AS 선택지내용,
+    la.response                                 AS 선택지피드백,
+    la.grade                                    AS 선택지점수,
+    la.jumpto                                   AS 이동대상
+FROM mdl_lesson l
+JOIN mdl_course c           ON l.course = c.id
+JOIN mdl_course_modules cm  ON cm.instance = l.id AND cm.course = c.id
+JOIN mdl_modules mo         ON cm.module = mo.id AND mo.name = 'lesson'
+JOIN mdl_course_sections cs ON cm.section = cs.id
+JOIN mdl_lesson_pages lp    ON lp.lessonid = l.id
+LEFT JOIN mdl_lesson_answers la ON la.pageid = lp.id
+WHERE c.id = @course_id
+ORDER BY l.id, lp.id, la.id;
+
+
+-- ============================================================
+-- 13. 그룹 / 완료기준 / 접근제한 / 배지 / 사용자 상세 (이관용)
+-- ============================================================
+
+-- 13-1. 그룹 + 그룹 멤버
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    g.id                                        AS group_id,
+    g.name                                      AS 그룹명,
+    g.idnumber                                  AS 그룹외부ID,
+    g.description                               AS 그룹설명,
+    u.id                                        AS user_id,
+    u.username                                  AS 사용자ID,
+    u.lastname                                  AS 성,
+    u.firstname                                 AS 이름,
+    FROM_UNIXTIME(gm.timeadded)                 AS 그룹추가일시
+FROM mdl_groups g
+JOIN mdl_course c              ON g.courseid = c.id
+LEFT JOIN mdl_groups_members gm ON gm.groupid = g.id
+LEFT JOIN mdl_user u           ON u.id = gm.userid AND u.deleted = 0
+WHERE c.id = @course_id
+ORDER BY g.name, u.lastname, u.firstname;
+
+
+-- 13-2. 그룹핑 + 소속 그룹 매핑
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    gg.id                                       AS grouping_id,
+    gg.name                                     AS 그룹핑명,
+    gg.idnumber                                 AS 그룹핑외부ID,
+    gg.description                              AS 그룹핑설명,
+    g.id                                        AS group_id,
+    g.name                                      AS 소속그룹명
+FROM mdl_groupings gg
+JOIN mdl_course c ON gg.courseid = c.id
+LEFT JOIN mdl_groupings_groups ggl ON ggl.groupingid = gg.id
+LEFT JOIN mdl_groups g             ON g.id = ggl.groupid
+WHERE c.id = @course_id
+ORDER BY gg.name, g.name;
+
+
+-- 13-3. 코스 완료 기준 + 기준별 학생 달성 현황
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    ccc.id                                      AS criteria_id,
+    CASE ccc.criteriatype
+         WHEN 1 THEN '자기완료'
+         WHEN 2 THEN '날짜도달'
+         WHEN 3 THEN '등록해지'
+         WHEN 4 THEN '활동완료'
+         WHEN 5 THEN '등록기간경과'
+         WHEN 6 THEN '성적달성'
+         WHEN 7 THEN '역할에의한완료'
+         WHEN 8 THEN '선수코스완료'
+         ELSE CONCAT('코드:', ccc.criteriatype)
+    END                                         AS 기준유형,
+    ccc.module                                  AS 모듈타입,
+    ccc.moduleinstance                          AS 모듈인스턴스ID,
+    -- 활동 기준인 경우 대상 활동명 조회
+    CASE WHEN ccc.criteriatype = 4 THEN
+        (SELECT CONCAT(m.name, ' (cmid:', cm.id, ')')
+         FROM mdl_course_modules cm
+         JOIN mdl_modules m ON cm.module = m.id
+         WHERE cm.id = ccc.moduleinstance)
+    ELSE NULL END                               AS 대상활동,
+    ccc.gradepass                               AS 합격선,
+    CASE WHEN ccc.timeend > 0
+         THEN FROM_UNIXTIME(ccc.timeend)
+         ELSE NULL END                          AS 마감일,
+    ccc.enrolperiod                             AS 등록후기간_초,
+    -- 집계 방식
+    (SELECT CASE cam.method
+                  WHEN 1 THEN '모두충족'
+                  WHEN 2 THEN '하나라도충족'
+             END
+     FROM mdl_course_completion_aggr_methd cam
+     WHERE cam.course = c.id
+       AND cam.criteriatype IS NULL
+     LIMIT 1)                                   AS 전체집계방식,
+    -- 해당 기준 달성 학생 수
+    (SELECT COUNT(DISTINCT cccc.userid)
+     FROM mdl_course_completion_crit_compl cccc
+     WHERE cccc.criteriaid = ccc.id)            AS 달성학생수
+FROM mdl_course c
+JOIN mdl_course_completion_criteria ccc ON ccc.course = c.id
+WHERE c.id = @course_id
+ORDER BY ccc.criteriatype, ccc.id;
+
+
+-- 13-4. 활동/섹션 접근 제한 조건 (availability JSON)
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    CASE WHEN cma.cmid IS NOT NULL THEN '활동'
+         WHEN cma.sectionid IS NOT NULL THEN '섹션'
+    END                                         AS 제한대상유형,
+    CASE WHEN cma.cmid IS NOT NULL THEN
+        (SELECT CONCAT(m.name, ' (cmid:', cm.id, ')')
+         FROM mdl_course_modules cm
+         JOIN mdl_modules m ON cm.module = m.id
+         WHERE cm.id = cma.cmid)
+    ELSE NULL END                               AS 대상활동,
+    CASE WHEN cma.sectionid IS NOT NULL THEN
+        (SELECT CONCAT(cs.section, '주차')
+         FROM mdl_course_sections cs
+         WHERE cs.id = cma.sectionid)
+    ELSE NULL END                               AS 대상섹션,
+    cma.showc                                   AS 제한시표시여부,
+    cma.sourcejson                              AS 접근제한조건_JSON
+FROM mdl_course_modules_availability cma
+JOIN mdl_course c ON c.id = @course_id
+WHERE (cma.cmid IN (SELECT cm.id FROM mdl_course_modules cm WHERE cm.course = c.id))
+   OR (cma.sectionid IN (SELECT cs.id FROM mdl_course_sections cs WHERE cs.course = c.id))
+ORDER BY cma.cmid, cma.sectionid;
+
+
+-- 13-5. 배지 정의 + 발급 이력
+SELECT
+    c.id                                        AS course_id,
+    c.shortname                                 AS 코스약칭,
+    b.id                                        AS badge_id,
+    b.name                                      AS 배지명,
+    b.description                               AS 배지설명,
+    b.issuername                                AS 발급자명,
+    b.issuercontact                             AS 발급자연락처,
+    FROM_UNIXTIME(b.timecreated)                AS 배지생성일시,
+    bi.id                                       AS issued_id,
+    u.id                                        AS user_id,
+    u.username                                  AS 사용자ID,
+    u.lastname                                  AS 성,
+    u.firstname                                 AS 이름,
+    FROM_UNIXTIME(bi.dateissued)                AS 발급일시,
+    CASE WHEN bi.dateexpire > 0
+         THEN FROM_UNIXTIME(bi.dateexpire)
+         ELSE NULL END                          AS 만료일시
+FROM mdl_badge b
+JOIN mdl_course c          ON c.id = b.courseid
+LEFT JOIN mdl_badge_issued bi ON bi.badgeid = b.id
+LEFT JOIN mdl_user u       ON u.id = bi.userid AND u.deleted = 0
+WHERE c.id = @course_id
+ORDER BY b.name, u.lastname, u.firstname;
+
+
+-- 13-6. 사용자 전체 프로필 (이관용 — 인증방식 포함)
+SELECT
+    u.id                                        AS user_id,
+    u.username                                  AS 사용자ID,
+    u.auth                                      AS 인증방식,
+    u.confirmed                                 AS 이메일확인여부,
+    u.suspended                                 AS 계정정지여부,
+    u.idnumber                                  AS 외부ID,
+    u.lastname                                  AS 성,
+    u.firstname                                 AS 이름,
+    u.email                                     AS 이메일,
+    u.phone1                                    AS 전화번호1,
+    u.phone2                                    AS 전화번호2,
+    u.institution                               AS 기관,
+    u.department                                AS 소속,
+    u.address                                   AS 주소,
+    u.city                                      AS 도시,
+    u.country                                   AS 국가,
+    u.lang                                      AS 언어설정,
+    u.timezone                                  AS 타임존,
+    u.description                               AS 자기소개,
+    FROM_UNIXTIME(u.firstaccess)                AS 최초접속일시,
+    FROM_UNIXTIME(u.lastlogin)                  AS 마지막로그인,
+    FROM_UNIXTIME(u.timecreated)                AS 계정생성일시
+FROM mdl_user u
+WHERE u.deleted = 0
+  AND u.id IN (
+      SELECT ue.userid
+      FROM mdl_user_enrolments ue
+      JOIN mdl_enrol e ON e.id = ue.enrolid
+      WHERE e.courseid = @course_id
+        AND ue.status = 0
+  )
+ORDER BY u.lastname, u.firstname;
+
+
+-- 13-7. 사용자 커스텀 프로필 필드 값
+SELECT
+    u.id                                        AS user_id,
+    u.username                                  AS 사용자ID,
+    CONCAT(u.lastname, u.firstname)             AS 사용자명,
+    uif.id                                      AS field_id,
+    uif.shortname                               AS 필드코드,
+    uif.name                                    AS 필드명,
+    uif.datatype                                AS 필드유형,
+    uif.required                                AS 필수여부,
+    uid.data                                    AS 필드값
+FROM mdl_user_info_data uid
+JOIN mdl_user_info_field uif ON uif.id = uid.fieldid
+JOIN mdl_user u              ON u.id = uid.userid
+WHERE u.deleted = 0
+  AND u.id IN (
+      SELECT ue.userid
+      FROM mdl_user_enrolments ue
+      JOIN mdl_enrol e ON e.id = ue.enrolid
+      WHERE e.courseid = @course_id
+        AND ue.status = 0
+  )
+ORDER BY u.lastname, u.firstname, uif.sortorder;
